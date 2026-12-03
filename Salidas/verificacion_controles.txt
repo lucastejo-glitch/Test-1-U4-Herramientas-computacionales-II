@@ -1,0 +1,36 @@
+=== VERIFICACIÓN REPRODUCIBLE — TEST 8 (UNIDAD 4) ===
+Python: 3.10.16 | Platform: Linux-4.19.0-gvisor-x86_64-with-glibc2.36
+pandas: 2.0.0 | numpy: 1.26.3 | scikit-learn: 1.4.0
+Archivo de entrada: datos_vigas_test08.csv | Filas: 60 | Vigas únicas: 12
+Origen declarado en datos: ['sintetico_analitico_con_cortante']
+
+--- 1. AUDITORÍA DEL PIPELINE DEFECTUOSO (pipeline_para_auditar.py) ---
+Train filas: 48 | Test filas: 12
+Vigas en train (12): ['V000', 'V001', 'V002', 'V003', 'V004', 'V005', 'V006', 'V007', 'V008', 'V009', 'V010', 'V011']
+Vigas en test  (8): ['V002', 'V003', 'V004', 'V006', 'V007', 'V008', 'V009', 'V011']
+Vigas solapadas (8/8 = 100.0%): ['V002', 'V003', 'V004', 'V006', 'V007', 'V008', 'V009', 'V011']
+Media global usada por scaler defectuoso (L_m, b_m, h_m, E_Pa, P_N): [3.68388, 0.36283, 0.67405, 31484050354.20001, 12314.14133]
+
+--- 2. PIPELINE CORREGIDO (GroupShuffleSplit + Pipeline) ---
+Train filas: 45 | Test filas: 15
+Vigas en train (9): ['V000', 'V001', 'V003', 'V004', 'V005', 'V006', 'V008', 'V009', 'V011']
+Vigas en test  (3): ['V002', 'V007', 'V010']
+Intersección train ∩ test: [] -> [OK] assert train_beams.isdisjoint(test_beams)
+Media train usada por scaler corregido (L_m, b_m, h_m, E_Pa, P_N): [3.52486, 0.36465, 0.66112, 31508121876.44444, 11492.42378]
+[OK] assert np.allclose(scaler.mean_, X_train.mean(axis=0))
+[OK] assert np.allclose(scaler.scale_, X_train.std(axis=0))
+GroupKFold (3-fold en train) Ridge MAE: 0.2403 ± 0.0227 mm
+
+--- 3. REFERENCIA FÍSICA EULER-BERNOULLI (SIN ETIQUETAS) ---
+Fórmula: delta_EB [mm] = (P_N * L_m^3) / (3 * E_Pa * (b_m * h_m^3 / 12)) * 1000
+Razón delta_obs / delta_EB (60 casos): media = 1.02708, std = 0.01019
+Interpretación física: delta_obs supera a delta_EB en ~2.7% por deformación por cortante (Timoshenko).
+
+--- 4. RESUMEN DE MÉTRICAS (mm) ---
+                                       Escenario                     Modelo    Vigas_solapadas_en_test   MAE_mm  RMSE_mm       R2  Bias_medio_mm
+        Defectuoso (split filas + scaler global)          Ridge (alpha=1.0)                        8/8 0.135089 0.165345 0.824063       0.002757
+        Defectuoso (split filas + scaler global) RandomForest (200 árboles)                        8/8 0.125847 0.160088 0.835071       0.085489
+        Corregido (GroupShuffleSplit + Pipeline)          Ridge (alpha=1.0)                        0/3 0.180086 0.245442 0.712419      -0.166052
+        Corregido (GroupShuffleSplit + Pipeline) RandomForest (200 árboles)                        0/3 0.335344 0.437691 0.085467      -0.280042
+Baseline físico (sin etiquetas y, test agrupado)   Euler-Bernoulli voladizo                        0/3 0.022583 0.023987 0.997253      -0.022583
+     Baseline físico (sin etiquetas y, 12 vigas)   Euler-Bernoulli voladizo N/A (analítico sin ajuste) 0.017419 0.019577 0.998154      -0.017419

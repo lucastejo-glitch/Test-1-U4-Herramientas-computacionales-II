@@ -1,0 +1,7 @@
+Escenario,Modelo,Vigas_solapadas_en_test,MAE_mm,RMSE_mm,R2,Bias_medio_mm
+Defectuoso (split filas + scaler global),Ridge (alpha=1.0),8/8,0.13508862355800222,0.16534466084788882,0.8240629873647944,0.0027572652746628615
+Defectuoso (split filas + scaler global),RandomForest (200 árboles),8/8,0.12584730833333324,0.16008848795752884,0.8350709841099317,0.08548854416666642
+Corregido (GroupShuffleSplit + Pipeline),Ridge (alpha=1.0),0/3,0.18008565740422042,0.24544179543805533,0.712418722712544,-0.1660519616489514
+Corregido (GroupShuffleSplit + Pipeline),RandomForest (200 árboles),0/3,0.3353438476666661,0.4376913644487423,0.08546669455424061,-0.2800424556666664
+"Baseline físico (sin etiquetas y, test agrupado)",Euler-Bernoulli voladizo,0/3,0.022583369153867265,0.023986577712382665,0.9972533700675291,-0.022583369153867265
+"Baseline físico (sin etiquetas y, 12 vigas)",Euler-Bernoulli voladizo,N/A (analítico sin ajuste),0.017418638598497554,0.019577173958405608,0.9981535837848557,-0.017418638598497554
