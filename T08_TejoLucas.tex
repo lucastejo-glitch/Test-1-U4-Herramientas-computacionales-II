@@ -1,0 +1,135 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage[margin=1.7cm, top=1.6cm, bottom=1.7cm]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+
+\definecolor{usachblue}{RGB}{0, 56, 118}
+\definecolor{codebg}{RGB}{246, 248, 250}
+\definecolor{codeframe}{RGB}{208, 215, 222}
+
+\hypersetup{colorlinks=true, linkcolor=usachblue, urlcolor=usachblue}
+
+\lstset{
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  basicstyle=\ttfamily\scriptsize,
+  breaklines=true,
+  columns=fullflexible,
+  aboveskip=4pt,
+  belowskip=4pt
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\footnotesize\color{gray}USACH -- Depto. de Ingeniería en Obras Civiles | Herramientas Computacionales}
+\rhead{\footnotesize\color{gray}Unidad 4 -- Test 8}
+\cfoot{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\setlength{\parskip}{3pt}
+\setlength{\parindent}{0pt}
+
+\begin{document}
+
+% Encabezado compacto estilo plantilla Unidad 1
+\begin{center}
+  {\large\bfseries\color{usachblue} Test 8: Diagnóstico de Fuga de Información y Referencia Física}\\[3pt]
+  {\small Unidad 4 -- Ingeniería Civíl en Obras Civiles, Universidad de Santiago de Chile}\\[2pt]
+  {\footnotesize \textbf{Estudiante:} Lucas Tejo \quad|\quad \textbf{Fecha:} \today \quad|\quad \textbf{Dataset:} \texttt{datos\_vigas\_test08.csv} (12 vigas $\times$ 5 cargas = 60 casos)}
+\end{center}
+\vspace{-4pt}
+\hrule
+\vspace{6pt}
+
+\section*{1. Auditoría del pipeline defectuoso y diagnóstico de fugas}
+Se auditó \texttt{pipeline\_para\_auditar.py} sobre \texttt{datos\_vigas\_test08.csv} (datos sintéticos analíticos con cortante; no corresponden a simulaciones MAPDL). El uso previsto del modelo es predecir la flecha $\delta$ en \textbf{estructuras nuevas} (vigas con geometría y rigidez no vistas en entrenamiento). La Tabla~\ref{tab:diagnostico} resume los tres riesgos concretos detectados, su causa en el código original, el sesgo que introducen sobre estructuras nuevas y la corrección implementada en \texttt{pipeline\_corregido.py}.
+
+\begin{table}[h!]
+\centering
+\scriptsize
+\renewcommand{\arraystretch}{1.15}
+\caption{Diagnóstico de riesgos de fuga y sesgo en \texttt{pipeline\_para\_auditar.py} y correcciones verificables.}
+\label{tab:diagnostico}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.5cm} >{\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}p{4.3cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Problema} & \textbf{Causa en el script original} & \textbf{Sesgo en estructuras nuevas} & \textbf{Corrección verificable} \\
+\midrule
+1. Fuga por grupo (unidad de partición incorrecta) & \texttt{train\_test\_split} divide las 60 filas al azar (\texttt{random\_state=7}) ignorando \texttt{beam\_id}. Las 8 vigas en test (100\%) aparecen también en train. & Sesgo fuertemente optimista: el modelo memoriza la rigidez $EI$ de vigas ya vistas y solo interpola en carga $P$, subestimando el error real en vigas nuevas. & Dividir por grupo con \texttt{GroupShuffleSplit} sobre \texttt{beam\_id} (9 vigas train / 3 test) y exigir \texttt{assert train\_beams.isdisjoint(test\_beams)}. \\
+\addlinespace[3pt]
+2. Fuga de preprocesamiento (escalamiento global) & \texttt{StandardScaler().fit\_transform(X)} se ejecuta sobre las 60 filas antes de dividir train y test. & Filtra media y desviación estándar de vigas de test hacia el entrenamiento, rompiendo la independencia del test respecto a estructuras nuevas. & Encapsular \texttt{StandardScaler()} dentro de \texttt{sklearn.pipeline.Pipeline} ajustado solo en \texttt{X\_train}, verificando \texttt{np.allclose(scaler.mean\_, X\_train.mean(0))}. \\
+\addlinespace[3pt]
+3. Ausencia de controles de integridad y baseline físico & No existen aserciones de disyunción ni validación de unidades, ni contraste con teoría física sin ajuste de etiquetas. & Sesgo de evaluación: una métrica baja (p.\ ej.\ MAE) puede interpretarse erróneamente como validez física, ocultando colapso de generalización o errores dimensionales. & Incorporar aserciones ejecutables (esquema, positividad, disyunción), en train y baseline físico Euler--Bernoulli independiente de \texttt{y}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section*{2. Corrección del procedimiento y comprobación reproducible}
+El script \texttt{pipeline\_corregido.py} separa primero las vigas por \texttt{beam\_id} mediante \texttt{GroupShuffleSplit(test\_size=0.25, random\_state=7)} y ajusta el escalamiento únicamente sobre el subconjunto de entrenamiento dentro de un \texttt{Pipeline}. Al ejecutar \texttt{python3 pipeline\_corregido.py}, los controles ejecutables producen la siguiente salida verificable (almacenada en \texttt{salidas/verificacion\_controles.txt}):
+
+\begin{lstlisting}[language=bash]
+# Auditoria pipeline defectuoso (train_test_split por filas, random_state=7):
+Train filas: 48 | Test filas: 12 | Vigas solapadas: 8/8 (100.0%)
+Vigas solapadas: ['V002', 'V003', 'V004', 'V006', 'V007', 'V008', 'V009', 'V011']
+
+# Pipeline corregido (GroupShuffleSplit por beam_id + StandardScaler en Pipeline):
+Train filas: 45 | Vigas train (9): ['V000','V001','V003','V004','V005','V006','V008','V009','V011']
+Test  filas: 15 | Vigas test  (3): ['V002','V007','V010']
+Interseccion train & test: [] -> [OK] assert train_beams.isdisjoint(test_beams)
+[OK] assert np.allclose(scaler.mean_, X_train.mean(axis=0))
+[OK] assert np.allclose(scaler.scale_, X_train.std(axis=0))
+\end{lstlisting}
+
+Se demuestra así de forma auditable que: (i) ninguna viga de prueba aparece en entrenamiento, y (ii) los parámetros del escalador coinciden exactamente con \texttt{X\_train} ($\bar{L}_{\text{train}}=3.52486\,\text{m}$ frente a $\bar{L}_{\text{global}}=3.68388\,\text{m}$), eliminando la fuga de preprocesamiento.
+
+\section*{3. Unidades, referencia física Euler--Bernoulli y comparación de resultados}
+\textbf{Consistencia dimensional:} las variables de entrada del CSV son longitud $L\,[\text{m}]$, ancho $b\,[\text{m}]$, altura $h\,[\text{m}]$, módulo de elasticidad $E\,[\text{Pa}=\text{N/m}^2]$, carga puntual $P\,[\text{N}]$ y razón de Poisson $\nu=0.2$ (adimensional), mientras que la variable objetivo es la flecha $\delta\,[\text{mm}]$. El momento de inercia de la sección rectangular es $I = b h^3 / 12\,[\text{m}^4]$.
+
+\textbf{Baseline físico independiente de etiquetas:} para una viga en voladizo de sección constante con carga puntual $P$ en el extremo libre, la teoría de Euler--Bernoulli entrega:
+\begin{equation}
+  \delta_{\text{EB}} = \frac{P L^3}{3 E I} \times 1000 \quad [\text{mm}], \qquad
+  \text{verificación dimensional: } \frac{[\text{N}][\text{m}^3]}{[\text{N/m}^2][\text{m}^4]} = [\text{m}] \xrightarrow{\times 1000} [\text{mm}].
+\end{equation}
+Este baseline no utiliza la columna \texttt{delta\_mm} para ajustar ningún parámetro, por lo que está libre de fuga y sobreajuste. \textbf{Alcance físico:} dado que la columna \texttt{origen} declara \texttt{sintetico\_analitico\_con\_cortante}, los datos incluyen deformación por cortante (teoría de Timoshenko, $\delta_s = PL/(\kappa G A)$ con $\kappa=5/6$ y $G=E/(2(1+\nu))$). Por ello, $\delta_{\text{EB}}$ subestima sistemáticamente la flecha observada en un $2.71\% \pm 1.02\%$ (sesgo medio negativo de $-0.0174\,\text{mm}$ en las 12 vigas), diferencia pequeña y físicamente interpretable.
+
+\begin{table}[h!]
+\centering
+\scriptsize
+\renewcommand{\arraystretch}{1.12}
+\caption{Comparación de desempeño (no optimizada por MAE mínimo; exportada en \texttt{salidas/resumen\_metricas.csv}).}
+\label{tab:metricas}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+\textbf{Escenario} & \textbf{Modelo} & \textbf{Solape test} & \textbf{MAE [mm]} & \textbf{RMSE [mm]} & \textbf{$R^2$} \\
+\midrule
+Defectuoso (split filas + scaler global) & Ridge ($\alpha=1.0$) & 8/8 & 0.1351 & 0.1653 & 0.8241 \\
+Defectuoso (split filas + scaler global) & RandomForest (200 árb.) & 8/8 & 0.1258 & 0.1601 & 0.8351 \\
+\midrule
+Corregido (\texttt{GroupShuffleSplit} + \texttt{Pipeline}) & Ridge ($\alpha=1.0$) & 0/3 & 0.1801 & 0.2454 & 0.7124 \\
+Corregido (\texttt{GroupShuffleSplit} + \texttt{Pipeline}) & RandomForest (200 árb.) & 0/3 & 0.3353 & 0.4377 & 0.0855 \\
+\midrule
+Baseline físico (sin etiquetas \texttt{y}, test) & Euler--Bernoulli voladizo & 0/3 & 0.0226 & 0.0240 & 0.9973 \\
+Baseline físico (sin etiquetas \texttt{y}, 12 vigas) & Euler--Bernoulli voladizo & N/A & 0.0174 & 0.0196 & 0.9982 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La Tabla~\ref{tab:metricas} evidencia el efecto real de la fuga: al corregir la partición hacia vigas nuevas, el MAE de RandomForest aumenta $2.66\times$ (de $0.1258$ a $0.3353\,\text{mm}$) y su $R^2$ cae de $0.8351$ a $0.0855$; en Ridge, el MAE pasa de $0.1351$ a $0.1801\,\text{mm}$ (y $0.2403 \pm 0.0227\,\text{mm}$ en validación cruzada de 3 pliegues dentro de train). Ninguna métrica aislada certifica validez: la referencia física Euler--Bernoulli muestra de inmediato que los modelos empíricos entrenados con solo 9 vigas están lejos de capturar la ley no lineal $P L^3 / (E b h^3)$.
+
+\section*{4. Trazabilidad, fuentes, versiones y declaración de uso de IA}
+\textbf{Fuentes y reproducibilidad:} todos los resultados se reproducen ejecutando \texttt{python3 pipeline\_corregido.py} en el directorio raíz del archivo \texttt{T08\_ApellidoNombre.zip}, el cual contiene \texttt{datos\_vigas\_test08.csv} (entrada), \texttt{pipeline\_para\_auditar.py} (referencia defectuosa), \texttt{pipeline\_corregido.py} (solución auditable), la fuente LaTeX (\texttt{T08\_ApellidoNombre.tex}) y la carpeta \texttt{salidas/} (\texttt{verificacion\_controles.txt} y \texttt{resumen\_metricas.csv}).
+
+\textbf{Entorno y versiones:} Python 3.10.16, pandas 2.0.0, numpy 1.26.3, scikit-learn 1.4.0, sobre Linux x86\_64. Compilación del informe verificada con \texttt{pdflatex}.
+
+\textbf{Declaración de uso de IA:} Se utilizó un asistente de inteligencia artificial (Gemini) como apoyo para estructurar y maquetar el informe en LaTeX. Todo el código Python fue ejecutado y verificado contra \texttt{datos\_vigas\_test08.csv}, comprobando directamente los valores numéricos, las salidas de control y la coherencia con la rúbrica del curso.
+
+\end{document}
